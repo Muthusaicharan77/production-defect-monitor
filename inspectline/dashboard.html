@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Defect monitor: input drift</title>
+<style>
+  :root { --ok: #1b7f4b; --alert: #c0392b; --muted: #667085; --line: #e4e7ec; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #101828; background: #f8f9fb; }
+  header { display: flex; align-items: center; gap: 16px; padding: 18px 28px; background: #fff; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .badge { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; letter-spacing: .04em; }
+  .fixture { background: #fff4d6; color: #8a5a00; border: 1px solid #f0d58a; }
+  .real { background: #e8f1ff; color: #1d4ed8; border: 1px solid #bcd2fb; }
+  select { margin-left: auto; font: inherit; padding: 4px 8px; }
+  main { max-width: 980px; margin: 28px auto; padding: 0 20px; }
+  #state { border-radius: 14px; padding: 26px 28px; color: #fff; font-size: 30px; font-weight: 700; transition: background .3s; }
+  #state small { display: block; font-size: 15px; font-weight: 500; opacity: .9; margin-top: 4px; }
+  .ok { background: var(--ok); } .alert { background: var(--alert); } .warm { background: #98a2b3; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 18px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card .k { color: var(--muted); font-size: 13px; }
+  .card .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  #spark { width: 100%; height: 150px; margin-top: 18px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Defect monitor · input drift</h1>
+  <span id="mode" class="badge">…</span>
+  <select id="cat" aria-label="category"></select>
+</header>
+<main>
+  <div id="state" class="warm">Connecting…<small>&nbsp;</small></div>
+  <div class="grid">
+    <div class="card"><div class="k">Window rows</div><div class="v" id="count">–</div></div>
+    <div class="card"><div class="k">Luminance distance (scaled)</div><div class="v" id="sd">–</div></div>
+    <div class="card"><div class="k">Embedding distance (scaled)</div><div class="v" id="ed">–</div></div>
+    <div class="card"><div class="k">Score / threshold</div><div class="v" id="st">–</div></div>
+  </div>
+  <canvas id="spark" width="940" height="150" aria-label="score history"></canvas>
+  <footer>Polls <code>/drift/&lt;category&gt;</code> every second. Score = max of the two scaled distances over the
+    latest 20 predictions of this category and model; alert when score &gt; threshold (95th percentile of clean
+    validation windows).</footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (x) => (x === null || x === undefined) ? "–" : (Math.abs(x) >= 1e4 ? x.toExponential(2) : x.toPrecision(3));
+let history = [];
+async function init() {
+  const h = await (await fetch("/health")).json();
+  $("mode").textContent = h.fixture ? "FIXTURE · synthetic images" : "MODEL";
+  $("mode").className = "badge " + (h.fixture ? "fixture" : "real");
+  for (const c of h.categories) { const o = document.createElement("option"); o.value = o.textContent = c; $("cat").appendChild(o); }
+  $("cat").onchange = () => { history = []; };
+  setInterval(poll, 1000); poll();
+}
+async function poll() {
+  try {
+    const d = await (await fetch("/drift/" + $("cat").value)).json();
+    $("count").textContent = d.count + " / 20";
+    $("sd").textContent = fmt(d.stats_distance);
+    $("ed").textContent = fmt(d.embedding_distance);
+    $("st").textContent = fmt(d.score) + " / " + fmt(d.threshold);
+    const s = $("state");
+    if (d.score === null) { s.className = "warm"; s.innerHTML = "Warming up<small>" + d.count + " of 20 predictions in the window</small>"; }
+    else if (d.alert) { s.className = "alert"; s.innerHTML = "DRIFT ALERT<small>input distribution differs from the clean reference</small>"; }
+    else { s.className = "ok"; s.innerHTML = "No drift<small>window matches the clean reference</small>"; }
+    history.push(d); if (history.length > 120) history.shift();
+    draw();
+  } catch (e) { $("state").className = "warm"; $("state").innerHTML = "Service unreachable<small>" + e + "</small>"; }
+}
+function draw() {
+  const c = $("spark"), g = c.getContext("2d"), W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H);
+  const n = history.length; if (!n) return;
+  const x = (i) => 10 + (W - 20) * (n === 1 ? 1 : i / (n - 1));
+  g.fillStyle = "#667085"; g.font = "12px system-ui"; g.fillText("alert state, last " + n + " s", 12, 16);
+  history.forEach((d, i) => {
+    g.fillStyle = d.score === null ? "#d0d5dd" : (d.alert ? "#c0392b" : "#1b7f4b");
+    g.fillRect(x(i) - 3, 30, 6, H - 45);
+  });
+}
+init();
+</script>
+</body>
+</html>

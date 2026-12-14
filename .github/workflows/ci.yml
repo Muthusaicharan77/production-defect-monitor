@@ -1,0 +1,42 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11.14"
+      - name: Install uv
+        run: python -m pip install uv==0.13.15
+      - name: Sync locked CPU environment
+        run: uv sync --locked --extra cpu
+      - name: Tests
+        run: uv run --locked --extra cpu pytest -q
+  container:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11.14"
+      - run: python -m pip install uv==0.13.15 && uv sync --locked --extra cpu
+      - name: Build image
+        run: docker build -t defect-monitor:local .
+      - name: Fixture replay against the container
+        run: |
+          mkdir -p work/service
+          d=$(mktemp -d "$PWD/work/service/run.XXXXXX")
+          chmod 777 "$d"
+          docker run --rm -d --name defect-monitor -p 127.0.0.1:8000:8000 \
+            --mount "type=bind,src=$d,dst=/var/defect" \
+            -e DEFECT_FIXTURE=1 -e DEFECT_DB_PATH=/var/defect/smoke.sqlite defect-monitor:local
+          uv run --locked --extra cpu python -m inspectline replay --base-url http://127.0.0.1:8000 --interval 0 --expect-fixture
+      - name: Container logs
+        if: always()
+        run: docker logs defect-monitor || true; docker stop defect-monitor || true

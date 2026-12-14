@@ -79,6 +79,28 @@ def _drift_report(a):
     print(a.out)
 
 
+def _serve(a):
+    import os
+    from pathlib import Path
+
+    import uvicorn
+
+    from .service import create_app
+
+    app = create_app(
+        Path(os.environ.get("DEFECT_RUN_DIR", "/models")),
+        Path(os.environ.get("DEFECT_DB_PATH", "/var/defect/predictions.sqlite")),
+        fixture=os.environ.get("DEFECT_FIXTURE") == "1",
+    )
+    uvicorn.run(app, host=a.host, port=a.port, workers=1)
+
+
+def _replay(a):
+    from .service import replay
+
+    replay(a.base_url, a.interval, a.expect_fixture)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="inspectline")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -125,6 +147,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--bundle", required=True)
     s.add_argument("--out", required=True)
     s.set_defaults(func=_drift_report)
+    s = sub.add_parser("serve", help="run the API (env DEFECT_RUN_DIR, DEFECT_DB_PATH, DEFECT_FIXTURE)")
+    s.add_argument("--host", default="0.0.0.0")
+    s.add_argument("--port", type=int, default=8000)
+    s.set_defaults(func=_serve)
+    s = sub.add_parser("replay", help="send 20 clean and 20 bright fixture images and check alerts")
+    s.add_argument("--base-url", required=True)
+    s.add_argument("--interval", type=float, default=1.0)
+    s.add_argument("--expect-fixture", action="store_true")
+    s.set_defaults(func=_replay)
     return p
 
 

@@ -84,3 +84,30 @@ def write_eval_fixture(root: Path) -> None:
             w = csv.DictWriter(f, fieldnames=COLUMNS, lineterminator="\n")
             w.writeheader()
             w.writerows(sorted((r for r in rows if r["split"] in split), key=lambda r: r["id"]))
+
+
+def service_fixture() -> tuple[dict, list[bytes], list[bytes]]:
+    """Reference bundle and replay images for the service demo (spec T8).
+
+    Reference: 40 identical normal rows (20 train, 20 val) from a 96/128 checkerboard with the
+    normalized embedding [1, 0, ..., 0] and an all-zero probability map. Replay: 20 clean and 20
+    bright (+40) copies of the same board, so the clean window scores exactly 0.
+    """
+    from .drift import fit_reference, luminance_stats, perturb
+
+    board = checkerboard(96, 128)
+    emb = np.zeros(512, np.float32)
+    emb[0] = 1.0
+    rows = [{"id": f"fixture-{i:02d}", "stats": luminance_stats(board), "embedding": emb} for i in range(40)]
+    ref = fit_reference(rows[:20], rows[20:])
+    bundle = {"categories": {"carpet": {"checkpoint": "", "sha256": "fixture", "image_threshold": 0.5,
+                                        "pixel_cutoff": 0.5, "drift": ref}}}
+
+    def enc(rgb):
+        ok, buf = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+        assert ok
+        return buf.tobytes()
+
+    clean = [enc(board) for _ in range(20)]
+    bright = [enc(perturb(board, "bright", f"replay-{i}")) for i in range(20)]
+    return bundle, clean, bright
