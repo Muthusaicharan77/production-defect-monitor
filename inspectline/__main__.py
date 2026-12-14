@@ -98,7 +98,7 @@ def _serve(a):
 def _replay(a):
     from .service import replay
 
-    replay(a.base_url, a.interval, a.expect_fixture)
+    replay(a.base_url, a.interval, a.expect_fixture, a.pause_after_clean)
 
 
 def _azure_check(a):
@@ -169,6 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--base-url", required=True)
     s.add_argument("--interval", type=float, default=1.0)
     s.add_argument("--expect-fixture", action="store_true")
+    s.add_argument("--pause-after-clean", type=float, default=0.0, help="seconds to hold after the clean block")
     s.set_defaults(func=_replay)
     s = sub.add_parser("azure-check", help="validate azure-job.yml against the pinned schema")
     s.add_argument("--job", default="azure-job.yml")

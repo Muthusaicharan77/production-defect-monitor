@@ -154,3 +154,19 @@ def test_real_checkpoint_load(tmp_path):
     (run / "bundle.json").write_text(json.dumps(bundle))
     with pytest.raises(ValueError, match="sha256"):
         create_app(run, tmp_path / "db2.sqlite")
+
+
+def test_replay_pauses_once_after_the_clean_block(tmp_path, monkeypatch):
+    import time
+
+    import httpx
+
+    from inspectline import service
+
+    app = create_app(tmp_path / "run", tmp_path / "db.sqlite", fixture=True)
+    monkeypatch.setattr(httpx, "Client", lambda base_url, timeout: TestClient(app))
+    sleeps = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    out = service.replay("http://test", interval=1, expect_fixture=True, pause_after_clean=10)
+    assert sleeps == [1] * 20 + [10] + [1] * 20
+    assert out["clean_final_score"] == 0.0 and out["bright_final_score"] > out["threshold"]

@@ -220,7 +220,7 @@ def create_app(run_dir: Path, db_path: Path, fixture: bool = False, loader=None)
 
 # ---------------------------------------------------------------- replay client
 
-def replay(base_url: str, interval: float, expect_fixture: bool) -> dict:
+def replay(base_url: str, interval: float, expect_fixture: bool, pause_after_clean: float = 0.0) -> dict:
     import time
 
     import httpx
@@ -253,6 +253,8 @@ def replay(base_url: str, interval: float, expect_fixture: bool) -> dict:
                   f"threshold={d['threshold']:.3g} alert={d['alert']}", flush=True)
             if interval:
                 time.sleep(interval)
+            if i == 19 and pause_after_clean:  # demo pacing: hold the full clean window on screen
+                time.sleep(pause_after_clean)
     clean_final, bright_final = states[19], states[39]
     if expect_fixture:
         if any(s["alert"] for s in states[:20]):
