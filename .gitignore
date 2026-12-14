@@ -1,0 +1,20 @@
+# data, runs and outputs
+work/
+*.tgz
+*.pt
+*.pth
+*.onnx
+*.sqlite
+*.sqlite-*
+*.db
+# environments and caches
+.venv/
+.uv-bootstrap/
+__pycache__/
+*.pyc
+.pytest_cache/
+# secrets
+.env
+.env.*
+kaggle.json
+*token*
