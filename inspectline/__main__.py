@@ -61,6 +61,24 @@ def _unpack(a):
     safe_extract(Path(a.archive), Path(a.dest))
 
 
+def _assess(a):
+    from pathlib import Path
+
+    from .evaluate import assess
+
+    print(json.dumps(assess(Path(a.data), Path(a.run), a.device), indent=2))
+
+
+def _drift_report(a):
+    from pathlib import Path
+
+    from .evaluate import clean_report, shift_report
+
+    clean_report(Path(a.scores), Path(a.bundle), Path(a.out))
+    shift_report(Path(a.scores), Path(a.bundle), Path(a.out))
+    print(a.out)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="inspectline")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -97,6 +115,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--archive", required=True)
     s.add_argument("--dest", required=True)
     s.set_defaults(func=_unpack)
+    s = sub.add_parser("assess", help="freeze thresholds on val, score the official test set")
+    s.add_argument("--data", required=True)
+    s.add_argument("--run", required=True)
+    s.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    s.set_defaults(func=_assess)
+    s = sub.add_parser("drift-report", help="clean and shift reports from scores.jsonl")
+    s.add_argument("--scores", required=True)
+    s.add_argument("--bundle", required=True)
+    s.add_argument("--out", required=True)
+    s.set_defaults(func=_drift_report)
     return p
 
 

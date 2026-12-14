@@ -40,3 +40,47 @@ def write_train_fixture(root: Path) -> None:
         w = csv.DictWriter(f, fieldnames=COLUMNS, lineterminator="\n")
         w.writeheader()
         w.writerows(sorted(rows, key=lambda r: r["id"]))
+
+
+def _write_png(path: Path, arr: np.ndarray) -> bytes:
+    img = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR) if arr.ndim == 3 else arr
+    ok, buf = cv2.imencode(".png", img)
+    assert ok
+    raw = buf.tobytes()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(raw)
+    return raw
+
+
+def write_eval_fixture(root: Path) -> None:
+    """One 'carpet' category for assessment tests: 8 train, 20 val, 4 good + 4 'cut' test images."""
+    root = Path(root)
+    d = root / "assets" / "evalfix"
+    rows = []
+
+    def add(i, split, defect, rgb, mask=None):
+        raw = _write_png(d / f"{i}.png", rgb)
+        mrel = ""
+        if mask is not None:
+            _write_png(d / f"{i}_mask.png", (mask * 255).astype(np.uint8))
+            mrel = f"assets/evalfix/{i}_mask.png"
+        rows.append({"id": f"evalfix/{i}.png", "category": "carpet", "split": split, "defect": defect,
+                     "image": f"assets/evalfix/{i}.png", "mask": mrel,
+                     "sha256": hashlib.sha256(raw).hexdigest()})
+
+    for i in range(28):
+        add(i, "train" if i < 8 else "val", "good", checkerboard(96 + i % 9, 128 + i % 11))
+    for i in range(28, 32):
+        add(i, "test", "good", checkerboard(97 + i % 5, 129 + i % 7))
+    for i in range(32, 36):
+        rgb = checkerboard(96 + i % 5, 128 + i % 7)
+        m = np.zeros((256, 256), np.uint8)
+        y, x = 20 * (i - 31), 30 + 10 * (i - 32)
+        m[y:y + 12, x:x + 40] = 1
+        rgb[m.astype(bool)] = 20
+        add(i, "test", "cut", rgb, m)
+    for name, split in (("train.csv", ("train", "val")), ("test.csv", ("test",))):
+        with open(root / name, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=COLUMNS, lineterminator="\n")
+            w.writeheader()
+            w.writerows(sorted((r for r in rows if r["split"] in split), key=lambda r: r["id"]))

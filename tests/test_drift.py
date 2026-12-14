@@ -74,3 +74,19 @@ def test_threshold_strict_and_warmup():
     warm = drift.score_window(ref, w[:19])
     assert warm == {"count": 19, "stats_distance": None, "embedding_distance": None, "score": None,
                     "threshold": ref["threshold"], "alert": False}
+
+
+def test_paired_windows():
+    from inspectline import evaluate as E
+
+    good = [f"g{i:02d}" for i in range(30)]
+    w1 = E.draw_windows(good, 100, 45)
+    assert w1 == E.draw_windows(list(reversed(good)), 100, 45)
+    assert len(w1) == 100 and all(len(set(w)) == 20 for w in w1)
+    rows = [{"id": i, "category": "carpet", "split": "test", "condition": c, "defect": "good",
+             "stats": [0.5, 0.1, 0.01], "embedding": [1.0] + [0.0] * 511}
+            for i in good for c in drift.CONDITIONS]
+    per = E.window_rows(rows, w1[0])
+    assert set(per) == set(drift.CONDITIONS)
+    ids = [sorted(r["id"] for r in per[c]) for c in drift.CONDITIONS]
+    assert all(x == ids[0] for x in ids) and sorted(w1[0]) == ids[0]
