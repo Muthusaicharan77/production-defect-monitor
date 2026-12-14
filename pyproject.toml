@@ -57,3 +57,5 @@ explicit = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+addopts = "--basetemp=work/pytest-tmp"
+tmp_path_retention_count = 1

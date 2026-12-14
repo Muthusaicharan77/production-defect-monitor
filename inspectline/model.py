@@ -161,6 +161,11 @@ def _write_history(out: Path, histories: dict[str, list[dict]]) -> None:
 
 # ---------------------------------------------------------------- training
 
+def _now() -> float:
+    """Clock for the training deadline (patched in tests)."""
+    return time.time()
+
+
 def _dice_positive(logits: torch.Tensor, target: torch.Tensor) -> list[float]:
     pred = torch.sigmoid(logits) >= 0.5
     t = target > 0.5
@@ -184,7 +189,8 @@ def _set_seeds(seed: int) -> None:
 def train(data: Path, out: Path, device: str, epochs: int, max_minutes: float, resume: bool,
           fixture: bool = False) -> dict:
     data, out = Path(data), Path(out)
-    start = time.time()
+    t_start = time.time()
+    start = _now()
     deadline = start + max_minutes * 60
     if fixture and not (data / "train.csv").exists():
         from .fixture import write_train_fixture
@@ -218,7 +224,7 @@ def train(data: Path, out: Path, device: str, epochs: int, max_minutes: float, r
     histories: dict[str, list[dict]] = {}
     timing = {}
     for cat in categories:
-        if time.time() >= deadline:
+        if _now() >= deadline:
             status[cat] = "capped"
             continue
         status[cat], histories[cat], timing[cat] = _train_category(
@@ -229,10 +235,24 @@ def train(data: Path, out: Path, device: str, epochs: int, max_minutes: float, r
             histories[cat] = load_checkpoint(out / cat / "last.pt", "cpu")["history"]
     _write_history(out, histories)
     result = {"manifest_sha256": digest, "config": config, "status": status,
-              "seconds": round(time.time() - start, 1)}
+              "seconds": round(time.time() - t_start, 1)}
     _write_json(out / "timing.json", timing)
     _write_json(out / "train.json", result)
     return result
+
+
+def _train_step(model, opt, scaler, loss_fn, x, y, dev, amp) -> float:
+    x, y = x.to(dev, non_blocking=True), y.to(dev, non_blocking=True)
+    opt.zero_grad(set_to_none=True)
+    with torch.autocast(device_type=dev.type, dtype=torch.float16, enabled=amp):
+        logits = model(x)
+    loss = loss_fn(logits.float(), y)
+    if not torch.isfinite(loss):
+        return float("nan")
+    scaler.scale(loss).backward()
+    scaler.step(opt)
+    scaler.update()
+    return loss.item()
 
 
 def _train_category(data, cdir: Path, rows, cat, device, config, digest, resume, deadline):
@@ -264,7 +284,7 @@ def _train_category(data, cdir: Path, rows, cat, device, config, digest, resume,
 
     status = "complete"
     for epoch in range(start_epoch, config["epochs"]):
-        if time.time() >= deadline:
+        if _now() >= deadline:
             status = "capped"
             break
         t0 = time.time()
@@ -275,17 +295,10 @@ def _train_category(data, cdir: Path, rows, cat, device, config, digest, resume,
                             shuffle=False, num_workers=config["workers"], drop_last=False)
         losses = []
         for x, y in loader:
-            x, y = x.to(dev, non_blocking=True), y.to(dev, non_blocking=True)
-            opt.zero_grad(set_to_none=True)
-            with torch.autocast(device_type=dev.type, dtype=torch.float16, enabled=config["amp"]):
-                logits = model(x)
-            loss = loss_fn(logits.float(), y)
-            if not torch.isfinite(loss):
+            loss = _train_step(model, opt, scaler, loss_fn, x, y, dev, config["amp"])
+            if not np.isfinite(loss):
                 raise FloatingPointError(f"nonfinite loss in {cat} epoch {epoch + 1}; last.pt kept")
-            scaler.scale(loss).backward()
-            scaler.step(opt)
-            scaler.update()
-            losses.append(loss.item())
+            losses.append(loss)
 
         model.eval()
         dices = []
@@ -307,8 +320,75 @@ def _train_category(data, cdir: Path, rows, cat, device, config, digest, resume,
             "scaler": scaler.state_dict(), "best_score": best_score, "best_epoch": best_epoch,
             "best_state": best_state, "config": config, "manifest_sha256": digest, "history": history,
         }, last_path)
-    else:
-        status = "complete"
     if start_epoch >= config["epochs"]:
         status = "complete"
     return status, history, round(time.time() - t_cat, 1)
+
+
+# ---------------------------------------------------------------- timing
+
+def _driver() -> str:
+    import subprocess
+
+    try:
+        return subprocess.run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def timing(data: Path, out: Path, device: str, warmup: int = 10, steps: int = 50,
+           category: str = "carpet", pretrained: bool = True) -> dict:
+    """Time full optimizer steps (data wait included) on one category; weights are discarded."""
+    data, out = Path(data), Path(out)
+    rows = D.load_rows(data / "train.csv")
+    tr = sorted((r for r in rows if r["category"] == category and r["split"] == "train"), key=lambda r: r["id"])
+    imgs, ids = _load_images(data, tr), [r["id"] for r in tr]
+    cuda = device == "cuda"
+    dev = torch.device("cuda:0" if cuda else "cpu")
+    _set_seeds(BASE_CONFIG["seed"])
+    net = build_model(pretrained).to(dev)
+    opt = torch.optim.AdamW(net.parameters(), lr=BASE_CONFIG["lr"], weight_decay=BASE_CONFIG["weight_decay"])
+    scaler = torch.amp.GradScaler("cuda", enabled=cuda)
+    loss_fn = torch.nn.BCEWithLogitsLoss()
+    net.train()
+    if cuda:
+        torch.cuda.reset_peak_memory_stats(dev)
+
+    def batches():
+        epoch = 0
+        while True:
+            ds = SynthSet(imgs, ids, epoch=epoch)
+            yield from DataLoader(torch.utils.data.Subset(ds, epoch_order(ids, epoch, category)),
+                                  batch_size=BASE_CONFIG["batch"], num_workers=0 if not cuda else 2)
+            epoch += 1
+
+    it = batches()
+    times = []
+    for i in range(warmup + steps):
+        if cuda:
+            torch.cuda.synchronize(dev)
+        t0 = time.perf_counter()
+        x, y = next(it)
+        loss = _train_step(net, opt, scaler, loss_fn, x, y, dev, cuda)
+        if cuda:
+            torch.cuda.synchronize(dev)
+        if not np.isfinite(loss):
+            raise FloatingPointError("nonfinite loss during timing")
+        if i >= warmup:
+            times.append(time.perf_counter() - t0)
+    prep = {}
+    if (data / "prepare.json").exists():
+        prep = json.loads((data / "prepare.json").read_text())
+    res = {
+        "category": category, "device": device, "warmup_steps": warmup, "measured_steps": steps,
+        "batch": BASE_CONFIG["batch"], "median_s": float(np.median(times)),
+        "p95_s": float(np.percentile(times, 95, method="higher")),
+        "peak_allocated_mib": float(torch.cuda.max_memory_allocated(dev) / 2**20) if cuda else None,
+        "gpu": torch.cuda.get_device_name(0) if cuda else None,
+        "driver": _driver() if cuda else None, "torch": torch.__version__,
+        "prepare_seconds": prep.get("seconds"),
+    }
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _write_json(out, res)
+    return res

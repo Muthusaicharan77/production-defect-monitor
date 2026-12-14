@@ -28,6 +28,39 @@ def _train(a):
     print(json.dumps(res, indent=2))
 
 
+def _timing(a):
+    from pathlib import Path
+
+    from .model import timing
+
+    print(json.dumps(timing(Path(a.data), Path(a.out), a.device), indent=2))
+
+
+def _notebook(a):
+    from pathlib import Path
+
+    from .kaggle import build_notebook
+
+    build_notebook(Path(a.out))
+    print(a.out)
+
+
+def _pack(a):
+    from pathlib import Path
+
+    from .kaggle import pack_run
+
+    pack_run(Path(a.run), Path(a.out), include_last=a.with_last)
+
+
+def _unpack(a):
+    from pathlib import Path
+
+    from .kaggle import safe_extract
+
+    safe_extract(Path(a.archive), Path(a.dest))
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="inspectline")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -47,6 +80,23 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--resume", action="store_true")
     s.add_argument("--fixture", action="store_true")
     s.set_defaults(func=_train)
+    s = sub.add_parser("timing", help="time 50 optimizer steps on carpet")
+    s.add_argument("--data", required=True)
+    s.add_argument("--out", required=True)
+    s.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
+    s.set_defaults(func=_timing)
+    s = sub.add_parser("notebook", help="write the Kaggle notebook with the embedded source")
+    s.add_argument("--out", required=True)
+    s.set_defaults(func=_notebook)
+    s = sub.add_parser("pack", help="archive a run directory")
+    s.add_argument("--run", required=True)
+    s.add_argument("--out", required=True)
+    s.add_argument("--with-last", action="store_true")
+    s.set_defaults(func=_pack)
+    s = sub.add_parser("unpack", help="extract a run archive after checking every member")
+    s.add_argument("--archive", required=True)
+    s.add_argument("--dest", required=True)
+    s.set_defaults(func=_unpack)
     return p
 
 
