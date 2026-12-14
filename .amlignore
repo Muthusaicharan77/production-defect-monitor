@@ -1,0 +1,7 @@
+.git
+work/
+.venv/
+.uv-bootstrap/
+.superpowers/
+**/__pycache__
+.pytest_cache/

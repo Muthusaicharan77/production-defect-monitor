@@ -101,6 +101,20 @@ def _replay(a):
     replay(a.base_url, a.interval, a.expect_fixture)
 
 
+def _azure_check(a):
+    import shlex
+    from pathlib import Path
+
+    import yaml
+
+    from .azure import check_job, local_command
+
+    res = check_job(Path(a.job), Path(a.schema))
+    print(json.dumps(res, indent=2))
+    job = yaml.safe_load(Path(a.job).read_text())
+    print("local fixture command:", shlex.join(local_command(job, "/tmp/fixture", "/out")))
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="inspectline")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -156,6 +170,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--interval", type=float, default=1.0)
     s.add_argument("--expect-fixture", action="store_true")
     s.set_defaults(func=_replay)
+    s = sub.add_parser("azure-check", help="validate azure-job.yml against the pinned schema")
+    s.add_argument("--job", default="azure-job.yml")
+    s.add_argument("--schema", required=True)
+    s.set_defaults(func=_azure_check)
     return p
 
 

@@ -1,0 +1,24 @@
+# Azure ML command job for the same training entry point (validated locally only; never submitted).
+# azureml:cpu-cluster and azureml:mvtec-training:1 are placeholders for a future workspace.
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
+display_name: defect-monitor-train
+description: Train ResNet34 U-Nets on synthetic defects from MVTec AD textures (noncommercial).
+code: .
+command: >-
+  /app/.venv/bin/python -m inspectline train
+  --data "${{inputs.data}}" --out "${{outputs.run}}"
+  --device cpu --epochs 12 --max-minutes 600
+environment:
+  build:
+    path: .
+compute: azureml:cpu-cluster
+inputs:
+  data:
+    type: uri_folder
+    path: azureml:mvtec-training:1
+    mode: ro_mount
+outputs:
+  run:
+    type: uri_folder
+    mode: rw_mount
