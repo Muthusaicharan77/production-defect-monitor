@@ -11,12 +11,42 @@ def _smoke(a):
     print(json.dumps(smoke(a.device), indent=2))
 
 
+def _prepare(a):
+    from pathlib import Path
+
+    from .data import prepare
+
+    print(json.dumps(prepare(Path(a.root), train_only=a.train_only), indent=2))
+
+
+def _train(a):
+    from pathlib import Path
+
+    from .model import train
+
+    res = train(Path(a.data), Path(a.out), a.device, a.epochs, a.max_minutes, a.resume, fixture=a.fixture)
+    print(json.dumps(res, indent=2))
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="inspectline")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("smoke", help="print versions and run one op on the device")
     s.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     s.set_defaults(func=_smoke)
+    s = sub.add_parser("prepare", help="download and validate the pinned MVTec subset")
+    s.add_argument("--root", required=True)
+    s.add_argument("--train-only", action="store_true")
+    s.set_defaults(func=_prepare)
+    s = sub.add_parser("train", help="train one U-Net per category on synthetic defects")
+    s.add_argument("--data", required=True)
+    s.add_argument("--out", required=True)
+    s.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    s.add_argument("--epochs", type=int, default=12)
+    s.add_argument("--max-minutes", type=float, default=140.0)
+    s.add_argument("--resume", action="store_true")
+    s.add_argument("--fixture", action="store_true")
+    s.set_defaults(func=_train)
     return p
 
 

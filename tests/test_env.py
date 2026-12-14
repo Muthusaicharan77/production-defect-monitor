@@ -30,3 +30,12 @@ def test_smoke_cpu_reports_versions():
     assert out["torch"].startswith("2.8.0")
     assert out["device"] == "cpu"
     assert set(out) >= {"python", "torch", "torchvision", "cv2", "sqlite", "device"}
+
+
+def test_unet_shape():
+    from inspectline.model import build_model
+
+    m = build_model(pretrained=False).eval()
+    with torch.no_grad():
+        y = m(torch.zeros(1, 3, 256, 256))
+    assert tuple(y.shape) == (1, 1, 256, 256) and y.dtype == torch.float32
