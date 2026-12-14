@@ -91,12 +91,11 @@ print(sorted(p.name for p in SRC.iterdir()), SOURCE_COMMIT)
 """
 
 SETUP = """run(["bash", "-c", "set -euo pipefail; "
-     "python3 -m venv .uv-bootstrap; "
-     ".uv-bootstrap/bin/python -m pip install -q uv==0.13.15; "
-     ".uv-bootstrap/bin/uv python install 3.11.14; "
-     ".uv-bootstrap/bin/uv sync --locked --extra cu126; "
+     "python3 -m pip install -q --target /kaggle/temp/uv-tool uv==0.13.15; "
+     "/kaggle/temp/uv-tool/bin/uv python install 3.11.14; "
+     "/kaggle/temp/uv-tool/bin/uv sync --locked --extra cu126; "
      "nvidia-smi"], cwd=SRC)
-IL = [SRC / ".uv-bootstrap/bin/uv", "run", "--locked", "--extra", "cu126", "python", "-m", "inspectline"]
+IL = ["/kaggle/temp/uv-tool/bin/uv", "run", "--locked", "--extra", "cu126", "python", "-m", "inspectline"]
 run(IL + ["smoke", "--device", "cuda"], cwd=SRC)
 """
 

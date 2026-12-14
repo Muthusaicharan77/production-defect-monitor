@@ -221,3 +221,11 @@ def test_pack_run_roundtrip(tmp_path):
         assert set(t.getnames()) >= {"carpet/best.pt", "carpet/last.pt", "train.json"}
     with tarfile.open(tmp_path / "without.tgz") as t:
         assert "carpet/last.pt" not in t.getnames() and "carpet/best.pt" in t.getnames()
+
+
+def test_notebook_setup_needs_no_venv():
+    # Kaggle's Python 3.13 image has no ensurepip: `python3 -m venv` failed version 1 after 16 s.
+    setup = kaggle.SETUP
+    assert "venv" not in setup
+    assert "pip install -q --target /kaggle/temp/uv-tool uv==0.13.15" in setup
+    assert "/kaggle/temp/uv-tool/bin/uv sync --locked --extra cu126" in setup
