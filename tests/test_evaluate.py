@@ -156,3 +156,18 @@ def test_shift_report_synthetic(tmp_path):
     bright = table[1]
     assert float(bright["alert_fraction"]) > float(clean["alert_fraction"])
     assert (tmp_path / "out" / "shift.png").stat().st_size > 10_000
+
+
+def test_overlay_image_marks_truth_and_prediction():
+    rgb = np.full((64, 64, 3), 100, np.uint8)
+    mask = np.zeros((64, 64), bool)
+    mask[10:20, 10:20] = True
+    prob = np.zeros((256, 256), np.float32)
+    prob[160:200, 160:200] = 0.9  # predicted region away from the true one
+    out = E.overlay_image(rgb, mask, prob, 0.5)
+    assert out.shape == (64, 128, 3) and out.dtype == np.uint8
+    left, right = out[:, :64], out[:, 64:]
+    assert (left == 100).all()  # untouched original on the left
+    assert tuple(right[10, 15]) == (0, 255, 0)  # truth contour in green
+    assert tuple(right[45, 45]) == (255, 0, 0)  # predicted region filled red
+    assert tuple(right[30, 30]) == (100, 100, 100)  # elsewhere unchanged

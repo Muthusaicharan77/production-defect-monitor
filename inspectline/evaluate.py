@@ -191,6 +191,44 @@ def assess(data: Path, run: Path, device: str) -> dict:
     return {"test_rows": n_test, "val_rows": n_val, "categories": cats}
 
 
+# ---------------------------------------------------------------- overlays
+
+
+def overlay_image(rgb: np.ndarray, mask: np.ndarray, prob256: np.ndarray, cutoff: float) -> np.ndarray:
+    """Original | copy with the predicted region filled red and the true mask outlined green (RGB)."""
+    h, w = mask.shape
+    pred = cv2.resize(prob256, (w, h), interpolation=cv2.INTER_LINEAR) >= cutoff
+    right = rgb.copy()
+    right[pred] = (255, 0, 0)
+    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    cv2.drawContours(right, contours, -1, (0, 255, 0), max(1, w // 256))
+    return np.concatenate([rgb, right], axis=1)
+
+
+def write_overlays(data: Path, run: Path, out: Path, device: str = "cpu") -> list[Path]:
+    """Overlays for the worst real defects listed in run/reports/worst.csv (kept in work/, never committed)."""
+    from .model import predict
+
+    data, run, out = Path(data), Path(run), Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    bundle = json.loads((run / "bundle.json").read_text())
+    rows = {r["id"]: r for r in D.load_rows(data / "test.csv")}
+    with open(run / "reports" / "worst.csv", newline="") as f:
+        worst = list(csv.DictReader(f))
+    nets, written = {}, []
+    for k, w in enumerate(worst):
+        cat = w["category"]
+        if cat not in nets:
+            nets[cat] = load_model(run / cat / "best.pt", device)
+        rgb, mask = D.read_sample(data, rows[w["id"]])
+        prob, _ = predict(nets[cat], rgb)
+        img = overlay_image(rgb, mask, prob, bundle["categories"][cat]["pixel_cutoff"])
+        path = out / f"{k:02d}-{cat}-{w['type']}-{Path(w['id']).stem}.png"
+        cv2.imwrite(str(path), cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+        written.append(path)
+    return written
+
+
 # ---------------------------------------------------------------- reports
 
 def load_scores(path: Path) -> list[dict]:

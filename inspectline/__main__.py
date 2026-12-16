@@ -115,6 +115,15 @@ def _azure_check(a):
     print("local fixture command:", shlex.join(local_command(job, "/tmp/fixture", "/out")))
 
 
+def _overlays(a):
+    from pathlib import Path
+
+    from .evaluate import write_overlays
+
+    for path in write_overlays(Path(a.data), Path(a.run), Path(a.out), a.device):
+        print(path)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="inspectline")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -161,6 +170,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--bundle", required=True)
     s.add_argument("--out", required=True)
     s.set_defaults(func=_drift_report)
+    s = sub.add_parser("overlays", help="worst-defect overlays from reports/worst.csv (local only)")
+    s.add_argument("--data", required=True)
+    s.add_argument("--run", required=True)
+    s.add_argument("--out", required=True)
+    s.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    s.set_defaults(func=_overlays)
     s = sub.add_parser("serve", help="run the API (env DEFECT_RUN_DIR, DEFECT_DB_PATH, DEFECT_FIXTURE)")
     s.add_argument("--host", default="0.0.0.0")
     s.add_argument("--port", type=int, default=8000)
