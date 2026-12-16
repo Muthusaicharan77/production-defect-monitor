@@ -31,7 +31,7 @@ Mean gray level per image on the 256x256 grid (`drift.luminance_stats`, computed
 |---|---|---|---|---|
 | carpet | 0.355 | 0.354 | 0.371 | 0.009 |
 | grid | 0.448 | 0.446 | 0.408 | 0.039 |
-| leather | 0.297 | 0.293 | 0.341 | 0.020 |
+| leather | 0.296 | 0.293 | 0.341 | 0.020 |
 | tile | 0.466 | 0.456 | 0.451 | 0.032 |
 
 A window averages 20 images, which shrinks image-to-image noise by about 4.5x, so a difference of one
